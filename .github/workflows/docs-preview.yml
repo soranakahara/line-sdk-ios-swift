@@ -19,8 +19,13 @@ jobs:
           persist-credentials: false
 
       - uses: ruby/setup-ruby@v1
-        with:
-          bundler-cache: true
+
+      - name: Install dependencies
+        run: |
+          bundle config set --local path vendor/bundle
+          # The prebuilt Ruby platform may be absent from the checked-in lockfile.
+          bundle lock --add-platform "$(ruby -e 'puts Gem::Platform.local')"
+          bundle install --jobs 4 --retry 3
 
       - name: Record source and tool versions
         run: |
