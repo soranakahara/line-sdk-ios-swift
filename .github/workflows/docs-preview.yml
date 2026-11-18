@@ -1,0 +1,63 @@
+name: Swift reference HTML
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  documentation:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+
+      - name: Record source and tool versions
+        run: |
+          {
+            echo '## Documentation build'
+            echo '```text'
+            git rev-parse HEAD
+            xcodebuild -version
+            xcrun swift --version
+            ruby --version
+            bundle --version
+            bundle exec ruby -e '%w[fastlane jazzy].each { |name| puts "#{name} #{Gem::Specification.find_by_name(name).version}" }'
+            shasum -a 256 .jazzy.yaml Gemfile.lock
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate public documentation
+        run: bundle exec fastlane doc
+
+      - name: Verify public HTML bundle
+        run: |
+          test -s docs/public/index.html
+          test -s docs/public/search.json
+          test -s docs/public/css/jazzy.css
+          test -s docs/public/js/jazzy.js
+          test -s docs/public/js/jazzy.search.js
+          test ! -d docs/internal
+          {
+            echo '## Generated files'
+            echo "HTML files: $(find docs/public -type f -name '*.html' | wc -l | tr -d ' ')"
+            echo "All files: $(find docs/public -type f | wc -l | tr -d ' ')"
+            du -sh docs/public
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swift-reference-html
+          path: docs/public/
+          if-no-files-found: error
+          retention-days: 7
