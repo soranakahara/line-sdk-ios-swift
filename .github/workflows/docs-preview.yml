@@ -1,0 +1,54 @@
+name: Swift reference Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@v1
+
+      - name: Install dependencies
+        run: |
+          bundle config set --local path vendor/bundle
+          # The prebuilt Ruby platform may be absent from the checked-in lockfile.
+          bundle lock --add-platform "$(ruby -e 'puts Gem::Platform.local')"
+          bundle install --jobs 4 --retry 3
+
+      - name: Generate public documentation
+        run: bundle exec fastlane doc
+
+      - name: Prepare reference site
+        run: |
+          test -s docs/public/index.html
+          mkdir -p _site
+          cp -R docs/public _site/reference
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site/
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}reference/
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
