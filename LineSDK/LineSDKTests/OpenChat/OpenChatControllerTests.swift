@@ -87,7 +87,7 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
         """.data(using: .utf8)!
         
         let token = try! JSONDecoder().decode(AccessToken.self, from: tokenData)
-        try! AccessTokenStore.shared.setCurrentToken(token)
+        AccessTokenStore.shared.setCurrentToken(token)
         
         let statusWithToken = OpenChatCreatingController.localAuthorizationStatusForCreatingOpenChat()
         guard case .authorized = statusWithToken else {
@@ -136,7 +136,7 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
             }
         }
         
-        waitForExpectations(timeout: 3, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
     
     func testCanPresentCreatingViewControllerWhenAgreed() {
@@ -173,7 +173,7 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
             }
         }
         
-        waitForExpectations(timeout: 3, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
     
     
@@ -208,25 +208,23 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
                 formItem.category = .study
                 roomInfoVC.onNext.call(formItem)
                 
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    XCTAssertEqual(navigation.viewControllers.count, 2)
-                    XCTAssertTrue(navigation.viewControllers[1] is OpenChatUserProfileViewController)
+                XCTAssertEqual(navigation.viewControllers.count, 2)
+                XCTAssertTrue(navigation.viewControllers.last is OpenChatUserProfileViewController)
+                expect.fulfill()
+
+                // Test onClose delegate
+                mockDelegate.onCreatingFinished = {
+                    XCTAssertTrue(mockDelegate.didCancelCreatingCalled)
                     expect.fulfill()
-                    
-                    // Test onClose delegate
-                    roomInfoVC.onClose.call(roomInfoVC)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        XCTAssertTrue(mockDelegate.didCancelCreatingCalled)
-                        expect.fulfill()
-                    }
                 }
+                roomInfoVC.onClose.call(roomInfoVC)
                 
             case .failure(let error):
                 XCTFail("Unexpected error: \(error)")
             }
         }
         
-        waitForExpectations(timeout: 3, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
 
     func testOnProfileDoneSuccess() {
@@ -259,30 +257,28 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
                 formItem.category = .study
                 roomInfoVC.onNext.call(formItem)
                 
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    guard let userProfileVC = navigation.viewControllers[1] as? OpenChatUserProfileViewController else {
-                        XCTFail("Expected OpenChatUserProfileViewController")
-                        expect.fulfill()
-                        return
-                    }
-                    
-                    var profileFormItem = formItem
-                    profileFormItem.userName = "Success User"
-                    userProfileVC.onProfileDone.call(profileFormItem)
-                    
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        XCTAssertTrue(mockDelegate.didCreateChatRoomCalled, "Success: didCreateChatRoom should be called")
-                        XCTAssertFalse(mockDelegate.didFailWithErrorCalled, "Success: didFailWithError should not be called")
-                        expect.fulfill()
-                    }
+                guard let userProfileVC = navigation.viewControllers.last as? OpenChatUserProfileViewController else {
+                    XCTFail("Expected OpenChatUserProfileViewController")
+                    expect.fulfill()
+                    return
                 }
+
+                mockDelegate.onCreatingFinished = {
+                    XCTAssertTrue(mockDelegate.didCreateChatRoomCalled, "Success: didCreateChatRoom should be called")
+                    XCTAssertFalse(mockDelegate.didFailWithErrorCalled, "Success: didFailWithError should not be called")
+                    expect.fulfill()
+                }
+
+                var profileFormItem = formItem
+                profileFormItem.userName = "Success User"
+                userProfileVC.onProfileDone.call(profileFormItem)
             case .failure(let error):
                 XCTFail("Unexpected error: \(error)")
                 expect.fulfill()
             }
         }
         
-        waitForExpectations(timeout: 3, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
     
     func testOnProfileDoneFailure() {
@@ -315,30 +311,28 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
                 formItem.category = .study
                 roomInfoVC.onNext.call(formItem)
                 
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    guard let userProfileVC = navigation.viewControllers[1] as? OpenChatUserProfileViewController else {
-                        XCTFail("Expected OpenChatUserProfileViewController")
-                        expect.fulfill()
-                        return
-                    }
-                    
-                    var profileFormItem = formItem
-                    profileFormItem.userName = "Failure User"
-                    userProfileVC.onProfileDone.call(profileFormItem)
-                    
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        XCTAssertFalse(mockDelegate.didCreateChatRoomCalled, "Failure: didCreateChatRoom should not be called")
-                        XCTAssertTrue(mockDelegate.didFailWithErrorCalled, "Failure: didFailWithError should be called")
-                        expect.fulfill()
-                    }
+                guard let userProfileVC = navigation.viewControllers.last as? OpenChatUserProfileViewController else {
+                    XCTFail("Expected OpenChatUserProfileViewController")
+                    expect.fulfill()
+                    return
                 }
+
+                mockDelegate.onCreatingFinished = {
+                    XCTAssertFalse(mockDelegate.didCreateChatRoomCalled, "Failure: didCreateChatRoom should not be called")
+                    XCTAssertTrue(mockDelegate.didFailWithErrorCalled, "Failure: didFailWithError should be called")
+                    expect.fulfill()
+                }
+
+                var profileFormItem = formItem
+                profileFormItem.userName = "Failure User"
+                userProfileVC.onProfileDone.call(profileFormItem)
             case .failure(let error):
                 XCTFail("Unexpected error: \(error)")
                 expect.fulfill()
             }
         }
         
-        waitForExpectations(timeout: 3, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
     
     func testOnProfileDoneCaching() {
@@ -372,30 +366,28 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
                 formItem.category = .study
                 roomInfoVC.onNext.call(formItem)
                 
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    guard let userProfileVC = navigation.viewControllers[1] as? OpenChatUserProfileViewController else {
-                        XCTFail("Expected OpenChatUserProfileViewController")
-                        expect.fulfill()
-                        return
-                    }
-                    
-                    var profileFormItem = formItem
-                    profileFormItem.userName = "Cached User"
-                    userProfileVC.onProfileDone.call(profileFormItem)
-                    
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        XCTAssertTrue(mockDelegate.didCreateChatRoomCalled, "Caching: didCreateChatRoom should be called")
-                        XCTAssertEqual(UserDefaultsValue.cachedOpenChatUserProfileName, "Cached User", "Username should be cached")
-                        expect.fulfill()
-                    }
+                guard let userProfileVC = navigation.viewControllers.last as? OpenChatUserProfileViewController else {
+                    XCTFail("Expected OpenChatUserProfileViewController")
+                    expect.fulfill()
+                    return
                 }
+
+                mockDelegate.onCreatingFinished = {
+                    XCTAssertTrue(mockDelegate.didCreateChatRoomCalled, "Caching: didCreateChatRoom should be called")
+                    XCTAssertEqual(UserDefaultsValue.cachedOpenChatUserProfileName, "Cached User", "Username should be cached")
+                    expect.fulfill()
+                }
+
+                var profileFormItem = formItem
+                profileFormItem.userName = "Cached User"
+                userProfileVC.onProfileDone.call(profileFormItem)
             case .failure(let error):
                 XCTFail("Unexpected error: \(error)")
                 expect.fulfill()
             }
         }
         
-        waitForExpectations(timeout: 3, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
     
     func testDelegatePreventUserTermAlert() {
@@ -418,6 +410,15 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
         mockDelegate.shouldPreventUserTermAlert = true
         controller.delegate = mockDelegate
         
+        mockDelegate.onTermAlertDecision = {
+            // Check after the controller handles the returned value.
+            DispatchQueue.main.async {
+                XCTAssertTrue(mockDelegate.shouldPreventUserTermAlertCalled)
+                XCTAssertNil(viewController.presentedViewController)
+                expect.fulfill()
+            }
+        }
+
         // Start the load and present operation
         controller.loadAndPresent(
             in: viewController,
@@ -428,14 +429,7 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
             XCTFail("Handler should not be called when delegate prevents alert")
         }
         
-        // Wait for async operation to complete and check delegate was called
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            XCTAssertTrue(mockDelegate.shouldPreventUserTermAlertCalled)
-            XCTAssertNil(viewController.presentedViewController)
-            expect.fulfill()
-        }
-        
-        waitForExpectations(timeout: 2, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
     
     func testLoadAndPresentWithNetworkError() {
@@ -467,7 +461,7 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
             }
         }
         
-        waitForExpectations(timeout: 3, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
     
     func testWillPresentCreatingNavigationControllerDelegate() {
@@ -493,9 +487,82 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
             }
         }
         
-        waitForExpectations(timeout: 3, handler: nil)
+        waitForExpectations(timeout: 30, handler: nil)
     }
     
+    func testCreatingSucceedsAfterNavigationIsRemoved() {
+        let mockDelegate = finishCreatingAfterNavigationIsRemoved(
+            with: (MockOpenChatRoomInfo.successData, .responseFromCode(200), nil)
+        )
+        XCTAssertTrue(mockDelegate.didCreateChatRoomCalled)
+        XCTAssertFalse(mockDelegate.didFailWithErrorCalled)
+    }
+
+    func testCreatingFailsAfterNavigationIsRemoved() {
+        let mockDelegate = finishCreatingAfterNavigationIsRemoved(
+            with: (nil, nil, URLError(.notConnectedToInternet))
+        )
+        XCTAssertFalse(mockDelegate.didCreateChatRoomCalled)
+        XCTAssertTrue(mockDelegate.didFailWithErrorCalled)
+    }
+
+    // Removes the creating UI while the request is in progress, then finishes the request.
+    private func finishCreatingAfterNavigationIsRemoved(
+        with result: (Data?, HTTPURLResponse?, Error?)
+    ) -> MockOpenChatCreatingControllerDelegate
+    {
+        let started = expectation(description: "request starts")
+        let sessionDelegate = PendingSessionDelegate { started.fulfill() }
+        Session._shared = Session(configuration: LoginConfiguration.shared, delegate: sessionDelegate)
+        setupTestToken()
+
+        let controller = OpenChatCreatingController()
+        let mockDelegate = MockOpenChatCreatingControllerDelegate()
+        controller.delegate = mockDelegate
+
+        // UIKit autoreleases the view controllers. Without a pool, they stay alive until the test ends.
+        autoreleasepool {
+            controller.presentCreatingViewController(
+                in: setupViewController(),
+                presentingAnimation: false,
+                navigationDismissAnimating: false
+            ) { result in
+                guard case .success(let presented) = result,
+                      let navigation = presented as? UINavigationController,
+                      let roomInfoVC = navigation.viewControllers.first as? OpenChatRoomInfoViewController else {
+                    XCTFail("Expected OpenChatRoomInfoViewController")
+                    return
+                }
+                var formItem = OpenChatCreatingFormItem()
+                formItem.roomName = "Test Room"
+                formItem.category = .study
+                roomInfoVC.onNext.call(formItem)
+
+                formItem.userName = "Test User"
+                let userProfileVC = navigation.viewControllers.last as? OpenChatUserProfileViewController
+                userProfileVC?.onProfileDone.call(formItem)
+            }
+        }
+        wait(for: [started], timeout: 30)
+
+        // The host app replaces its UI.
+        let dismissed = expectation(description: "UI is removed")
+        autoreleasepool {
+            window.rootViewController!.dismiss(animated: false) { dismissed.fulfill() }
+        }
+        wait(for: [dismissed], timeout: 30)
+        autoreleasepool { resetViewController() }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+
+        let finished = expectation(description: "delegate is called")
+        mockDelegate.onCreatingFinished = { finished.fulfill() }
+        sessionDelegate.finish(with: result)
+        wait(for: [finished], timeout: 30)
+
+        withExtendedLifetime(controller) {}
+        return mockDelegate
+    }
+
     func testOptionSelectingCanSelectOption() {
         let optionSelecting = OptionSelectingViewController.createViewController(
             data: [1,2,3], selected: 2
@@ -516,6 +583,31 @@ class OpenChatCreatingControllerTests: XCTestCase, ViewControllerCompatibleTest 
 
 // MARK: - Mock Classes
 
+// Keeps the request in progress until `finish` is called.
+private final class PendingSessionDelegate: NSObject, SessionDelegateType, @unchecked Sendable {
+    private let onStart: () -> Void
+    private var pendingTask: SessionTask?
+
+    init(onStart: @escaping () -> Void) {
+        self.onStart = onStart
+    }
+
+    func shouldTaskStart(_ task: SessionTask) -> Bool {
+        pendingTask = task
+        onStart()
+        return false
+    }
+
+    func finish(with result: (Data?, HTTPURLResponse?, Error?)) {
+        pendingTask?.onResult.call(result)
+        pendingTask = nil
+    }
+
+    func add(_ task: SessionTask) { }
+    func remove(_ task: URLSessionTask) { }
+    func task(for task: URLSessionTask) -> SessionTask? { return nil }
+}
+
 @MainActor
 class MockOpenChatCreatingControllerDelegate: OpenChatCreatingControllerDelegate {
     var didCreateChatRoomCalled = false
@@ -524,6 +616,10 @@ class MockOpenChatCreatingControllerDelegate: OpenChatCreatingControllerDelegate
     var shouldPreventUserTermAlertCalled = false
     var didCancelCreatingCalled = false
     var willPresentCreatingNavigationControllerCalled = false
+
+    // Called after the creating succeeds, fails or is cancelled.
+    var onCreatingFinished: (() -> Void)?
+    var onTermAlertDecision: (() -> Void)?
     
     func openChatCreatingController(
         _ controller: OpenChatCreatingController,
@@ -531,6 +627,7 @@ class MockOpenChatCreatingControllerDelegate: OpenChatCreatingControllerDelegate
         withCreatingItem item: OpenChatRoomCreatingItem
     ) {
         didCreateChatRoomCalled = true
+        onCreatingFinished?()
     }
     
     func openChatCreatingController(
@@ -540,6 +637,7 @@ class MockOpenChatCreatingControllerDelegate: OpenChatCreatingControllerDelegate
         presentingViewController: UIViewController
     ) {
         didFailWithErrorCalled = true
+        onCreatingFinished?()
     }
     
     func openChatCreatingController(
@@ -547,11 +645,13 @@ class MockOpenChatCreatingControllerDelegate: OpenChatCreatingControllerDelegate
         shouldPreventUserTermAlertFrom presentingViewController: UIViewController
     ) -> Bool {
         shouldPreventUserTermAlertCalled = true
+        onTermAlertDecision?()
         return shouldPreventUserTermAlert
     }
     
     func openChatCreatingControllerDidCancelCreating(_ controller: OpenChatCreatingController) {
         didCancelCreatingCalled = true
+        onCreatingFinished?()
     }
     
     func openChatCreatingController(

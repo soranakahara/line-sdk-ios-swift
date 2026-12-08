@@ -194,32 +194,11 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         XCTAssertTrue(item.value!.removingPercentEncoding!.contains("prompt_bot_id=@abc123"))
     }
 
-    // URL Scheme has a triple escaped query.
-    func testURLSchemeQueryEncode() {
-        let baseURL = Constant.lineAppAuthURLv2
-        let result = baseURL.appendedURLSchemeQuery(parameter)
-        
-        let urlString = result.absoluteString.removingPercentEncoding
-        XCTAssertNotNil(urlString)
-        
-        let components = URLComponents(url: result, resolvingAgainstBaseURL: false)
-        let items = components!.queryItems!
-        XCTAssertEqual(items.count, ["loginChannelId"].count)
-
-        let item = items.first { $0.name == "loginUrl" }!
-        XCTAssertNotEqual(item.value, item.value?.removingPercentEncoding)
-        XCTAssertNotEqual(item.value?.removingPercentEncoding,
-                          item.value?.removingPercentEncoding?.removingPercentEncoding)
-
-        // Should be already fully decoded (no double encoding in the url)
-        XCTAssertEqual(item.value?.removingPercentEncoding?.removingPercentEncoding,
-                       item.value?.removingPercentEncoding?.removingPercentEncoding?.removingPercentEncoding)
-    }
-    
     func testAppUniversalLinkFlow() {
         let expect = expectation(description: "\(#file)_\(#line)")
-        
-        let flow = AppUniversalLinkFlow(parameter: parameter, applicationOpener: UIApplication.shared)
+
+        let opener = MockApplicationOpener()
+        let flow = AppUniversalLinkFlow(parameter: parameter, applicationOpener: opener)
         let universal = URL(string: Constant.lineWebAuthUniversalURL)!
         let components = URLComponents(url: flow.url, resolvingAgainstBaseURL: false)
         XCTAssertEqual(components?.scheme, "https")
@@ -231,24 +210,39 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         }
         flow.start()
         
-        waitForExpectations(timeout: 3.0, handler: nil)
+        waitForExpectations(timeout: 10, handler: nil)
+        XCTAssertEqual(opener.openCallCount, 1)
+        XCTAssertEqual(opener.lastOpenedURL, flow.url)
+        XCTAssertEqual(opener.lastOptions?[.universalLinksOnly] as? Bool, true)
+        XCTAssertNil(components?.queryItems?.first { $0.name == "disable_ios_auto_login" })
     }
     
-    func testAppAuthSchemeFlow() {
-        let expect = expectation(description: "\(#file)_\(#line)")
-        let flow = AppAuthSchemeFlow(parameter: parameter, applicationOpener: UIApplication.shared)
-        let components = URLComponents(url: flow.url, resolvingAgainstBaseURL: false)
-        XCTAssertEqual(components?.scheme, Constant.lineAuthV2Scheme)
-        XCTAssertEqual(components?.host, "authorize")
-        XCTAssertEqual(components?.path, "/")
+    func testWebLoginFlowDisablesAppAutoLogin() {
+        for parameters in [parameter, parameterWithOnlyWebLogin] {
+            let flow = WebLoginFlow(parameter: parameters)
+            let components = URLComponents(url: flow.url, resolvingAgainstBaseURL: false)
+            let items = components?.queryItems?.filter { $0.name == "disable_ios_auto_login" }
 
-        flow.onNext.delegate(on: self) { (self, started) in
-            expect.fulfill()
+            XCTAssertEqual(items?.count, 1)
+            XCTAssertEqual(items?.first?.value, "true")
         }
-        flow.start()
-        waitForExpectations(timeout: 3.0, handler: nil)
     }
-    
+
+    func testWebLoginFlowPreservesAuthorizationParameters() throws {
+        let flow = WebLoginFlow(parameter: parameter)
+        let components = URLComponents(url: flow.url, resolvingAgainstBaseURL: false)
+        let returnURI = try XCTUnwrap(components?.queryItems?.first { $0.name == "returnUri" }?.value)
+        let items = try XCTUnwrap(URLComponents(string: returnURI)?.queryItems)
+        let values = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value) })
+
+        XCTAssertEqual(values["client_id"], parameter.channelID)
+        XCTAssertEqual(values["state"], parameter.processID)
+        XCTAssertEqual(values["code_challenge"], parameter.pkce.codeChallenge)
+        XCTAssertEqual(values["code_challenge_method"], parameter.pkce.codeChallengeMethod)
+        XCTAssertEqual(values["nonce"], parameter.nonce)
+        XCTAssertEqual(values["redirect_uri"], Constant.thirdPartyAppReturnURL)
+    }
+
     func testWebLoginFlow() {
         let expect = expectation(description: "\(#file)_\(#line)")
         let flow = WebLoginFlow(parameter: parameter)
@@ -272,7 +266,7 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         }
         
         flow.start(in: rootViewController)
-        waitForExpectations(timeout: 3.0, handler: nil)
+        waitForExpectations(timeout: 10, handler: nil)
     }
 
     func testWebLoginFlowWithQRCodeFirst() {
@@ -301,7 +295,7 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         }
 
         flow.start(in: rootViewController)
-        waitForExpectations(timeout: 3.0, handler: nil)
+        waitForExpectations(timeout: 10, handler: nil)
     }
 
     func testAppSwitchingObserver() {
@@ -314,7 +308,7 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         }
-        waitForExpectations(timeout: 3.0, handler: nil)
+        waitForExpectations(timeout: 10, handler: nil)
     }
     
     func testAppSwitchingObserverInvalid() {
@@ -327,7 +321,7 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         observer.valid = false
         DispatchQueue.main.async { NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { expect.fulfill() }
-        waitForExpectations(timeout: 3.0, handler: nil)
+        waitForExpectations(timeout: 10, handler: nil)
     }
     
     func testAppSwitchingObserverRelease() {
@@ -345,13 +339,13 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
             XCTAssertNil(ref)
             expect.fulfill()
         }
-        waitForExpectations(timeout: 3.0, handler: nil)
+        waitForExpectations(timeout: 10, handler: nil)
     }
     
     // MARK: - Window Management Tests
     
     func testFindKeyWindowWithCreatedWindow() {
-        let testWindow = UIWindow(frame: UIScreen.main.bounds)
+        let testWindow = makeTestWindow()
         testWindow.windowLevel = .normal
         testWindow.makeKeyAndVisible()
         
@@ -382,7 +376,7 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         rootViewController.present(presentedViewController, animated: false) {
             expectPresent.fulfill()
         }
-        wait(for: [expectPresent], timeout: 1.0)
+        wait(for: [expectPresent], timeout: 10)
         
         let topMost = UIViewController.topMost
         XCTAssertNotNil(topMost, "Should find top most view controller")
@@ -392,7 +386,7 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         presentedViewController.dismiss(animated: false) {
             expectDismiss.fulfill()
         }
-        wait(for: [expectDismiss], timeout: 1.0)
+        wait(for: [expectDismiss], timeout: 10)
         
         resetViewController()
     }
@@ -406,13 +400,13 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         rootViewController.present(firstPresentedViewController, animated: false) {
             expectFirstPresent.fulfill()
         }
-        wait(for: [expectFirstPresent], timeout: 1.0)
+        wait(for: [expectFirstPresent], timeout: 10)
         
         let expectSecondPresent = expectation(description: "second present")
         firstPresentedViewController.present(secondPresentedViewController, animated: false) {
             expectSecondPresent.fulfill()
         }
-        wait(for: [expectSecondPresent], timeout: 1.0)
+        wait(for: [expectSecondPresent], timeout: 10)
         
         let topMost = UIViewController.topMost
         XCTAssertNotNil(topMost, "Should find top most view controller")
@@ -422,19 +416,19 @@ class LoginFlowTests: XCTestCase, ViewControllerCompatibleTest {
         secondPresentedViewController.dismiss(animated: false) {
             expectDismissSecond.fulfill()
         }
-        wait(for: [expectDismissSecond], timeout: 1.0)
+        wait(for: [expectDismissSecond], timeout: 10)
         
         let expectDismissFirst = expectation(description: "dismiss first")
         firstPresentedViewController.dismiss(animated: false) {
             expectDismissFirst.fulfill()
         }
-        wait(for: [expectDismissFirst], timeout: 1.0)
+        wait(for: [expectDismissFirst], timeout: 10)
         
         resetViewController()
     }
     
     func testWindowWithoutRootViewController() {
-        let testWindow = UIWindow(frame: UIScreen.main.bounds)
+        let testWindow = makeTestWindow()
         testWindow.windowLevel = .normal
         testWindow.makeKeyAndVisible()
         

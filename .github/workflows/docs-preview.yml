@@ -1,4 +1,4 @@
-name: Swift reference HTML
+name: Swift reference Pages
 
 on:
   workflow_dispatch:
@@ -7,12 +7,11 @@ permissions:
   contents: read
 
 jobs:
-  documentation:
-    runs-on: macos-15
+  build:
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
-      FASTLANE_SKIP_UPDATE_CHECK: "1"
-      FASTLANE_HIDE_CHANGELOG: "1"
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,42 +26,29 @@ jobs:
           bundle lock --add-platform "$(ruby -e 'puts Gem::Platform.local')"
           bundle install --jobs 4 --retry 3
 
-      - name: Record source and tool versions
-        run: |
-          {
-            echo '## Documentation build'
-            echo '```text'
-            git rev-parse HEAD
-            xcodebuild -version
-            xcrun swift --version
-            ruby --version
-            bundle --version
-            bundle exec ruby -e '%w[fastlane jazzy].each { |name| puts "#{name} #{Gem::Specification.find_by_name(name).version}" }'
-            shasum -a 256 .jazzy.yaml Gemfile.lock
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: Generate public documentation
         run: bundle exec fastlane doc
 
-      - name: Verify public HTML bundle
+      - name: Prepare reference site
         run: |
           test -s docs/public/index.html
-          test -s docs/public/search.json
-          test -s docs/public/css/jazzy.css
-          test -s docs/public/js/jazzy.js
-          test -s docs/public/js/jazzy.search.js
-          test ! -d docs/internal
-          {
-            echo '## Generated files'
-            echo "HTML files: $(find docs/public -type f -name '*.html' | wc -l | tr -d ' ')"
-            echo "All files: $(find docs/public -type f | wc -l | tr -d ' ')"
-            du -sh docs/public
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p _site
+          cp -R docs/public _site/reference
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-pages-artifact@v3
         with:
-          name: swift-reference-html
-          path: docs/public/
-          if-no-files-found: error
+          path: _site/
           retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

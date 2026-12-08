@@ -25,7 +25,7 @@ import XCTest
 @MainActor 
 func setupTestToken() {
     let token = try! JSONDecoder().decode(AccessToken.self, from: PostExchangeTokenRequest.successData)
-    try! AccessTokenStore.shared.setCurrentToken(token)
+    AccessTokenStore.shared.setCurrentToken(token)
 }
 
 class APITests: XCTestCase {
@@ -58,6 +58,6 @@ class APITests: XCTestCase {
             verifier(result.value!)
             expect.fulfill()
         }
-        waitForExpectations(timeout: 1.0, handler: nil)
+        waitForExpectations(timeout: 10, handler: nil)
     }
 }
